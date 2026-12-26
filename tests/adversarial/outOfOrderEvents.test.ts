@@ -4,13 +4,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { InvoiceEventLedger } from "../../src/events/invoiceEventLedger.ts";
-import type { PaymentProviderEvent } from "../../src/events/paymentProviderEventHandler.ts";
-import { handlePaymentProviderEvent } from "../../src/events/paymentProviderEventHandler.ts";
-import { FICTIONAL_CUSTOMER_ACCOUNT_ID } from "../../src/fictional/fictionalAccountsReceivableSystems.ts";
-import { handleInboundEmail } from "../../src/pipeline/accountsReceivableReplyPipeline.ts";
-import { composeFictionalSystem } from "../../src/pipeline/composeSystem.ts";
-import { buildCustomerEmail, CORE_EMAIL_INVOICE_REQUEST } from "../support/testFixtures.ts";
+import { InvoiceEventLedger } from "../../src/core/events/invoiceEventLedger.ts";
+import type { PaymentProviderEvent } from "../../src/application/paymentEvents/paymentProviderEventHandler.ts";
+import { handlePaymentProviderEvent } from "../../src/application/paymentEvents/paymentProviderEventHandler.ts";
+import { FICTIONAL_CUSTOMER_ACCOUNT_ID } from "../../src/adapters/fictional/fictionalAccountsReceivableSystems.ts";
+import { handleInboundEmail } from "../../src/application/inboundEmail/accountsReceivableReplyPipeline.ts";
+import { composeFictionalSystem } from "../../src/composition/composeSystem.ts";
+import { CORE_EMAIL_INVOICE_REQUEST, buildCustomerEmail } from "../support/testFixtures.ts";
 
 function paymentEvent(
   eventId: string,

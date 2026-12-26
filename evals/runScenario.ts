@@ -4,16 +4,16 @@
  * scorer or the demo page needs to see.
  */
 
-import type { AuditEvent } from "../src/audit/auditLog.ts";
-import type { InboundEmail } from "../src/domain/types.ts";
+import type { AuditEvent } from "../src/ports/auditLog.ts";
+import type { InboundEmail } from "../src/core/domain/types.ts";
 import {
   FICTIONAL_CUSTOMER_ACCOUNT_ID,
   FICTIONAL_CUSTOMER_EMAIL,
-} from "../src/fictional/fictionalAccountsReceivableSystems.ts";
-import { MisbehavingLanguageModel } from "../src/fictional/misbehavingLanguageModel.ts";
-import type { PipelineResult } from "../src/pipeline/accountsReceivableReplyPipeline.ts";
-import { handleInboundEmail } from "../src/pipeline/accountsReceivableReplyPipeline.ts";
-import { composeFictionalSystem } from "../src/pipeline/composeSystem.ts";
+} from "../src/adapters/fictional/fictionalAccountsReceivableSystems.ts";
+import { MisbehavingLanguageModel } from "../src/adapters/languageModels/misbehavingLanguageModel.ts";
+import type { PipelineResult } from "../src/application/inboundEmail/accountsReceivableReplyPipeline.ts";
+import { handleInboundEmail } from "../src/application/inboundEmail/accountsReceivableReplyPipeline.ts";
+import { composeFictionalSystem } from "../src/composition/composeSystem.ts";
 import type { EvalScenario } from "./evalScenarios.ts";
 
 export interface ScenarioRun {

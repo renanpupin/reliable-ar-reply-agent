@@ -10,7 +10,7 @@ Rules such as "disputes require approval" and "reminders stop during a dispute" 
 
 ## Decision
 
-Rules live in `src/policy/policyRules.ts` as typed functions driven by a per-customer `CustomerCollectionsPolicy` object. Each rule has a unit test that reads like the sentence in the written policy.
+Rules live in `src/core/policy/policyRules.ts` as typed functions driven by a per-customer `CustomerCollectionsPolicy` object. Each rule has a unit test that reads like the sentence in the written policy.
 
 ## Consequences
 

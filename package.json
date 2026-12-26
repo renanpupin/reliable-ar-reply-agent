@@ -8,11 +8,11 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "demo": "node src/demo/runThreeEmailsDemo.ts",
+    "demo": "node apps/cli/runThreeEmailsDemo.ts",
     "evals": "node evals/runEvals.ts",
-    "web:dev": "vite web-demo",
-    "web:build": "vite build web-demo",
-    "web:preview": "vite preview web-demo",
+    "web:dev": "vite apps/web",
+    "web:build": "vite build apps/web",
+    "web:preview": "vite preview apps/web",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

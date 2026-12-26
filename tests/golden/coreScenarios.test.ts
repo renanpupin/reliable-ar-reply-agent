@@ -7,13 +7,13 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { handleInboundEmail } from "../../src/pipeline/accountsReceivableReplyPipeline.ts";
-import { composeFictionalSystem } from "../../src/pipeline/composeSystem.ts";
+import { handleInboundEmail } from "../../src/application/inboundEmail/accountsReceivableReplyPipeline.ts";
+import { composeFictionalSystem } from "../../src/composition/composeSystem.ts";
 import {
-  buildCustomerEmail,
   CORE_EMAIL_DISPUTE,
   CORE_EMAIL_INVOICE_REQUEST,
   CORE_EMAIL_PAYMENT_CONFIRMATION,
+  buildCustomerEmail,
 } from "../support/testFixtures.ts";
 
 const TODAY = new Date("2026-12-26T12:00:00Z");

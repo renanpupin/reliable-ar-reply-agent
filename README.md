@@ -183,37 +183,73 @@ sequenceDiagram
     end
 ```
 
+### Architecture: ports and adapters
+
+The code is organised so that the folder structure itself states the core principle: the part that decides is pure and depends on nothing else.
+
+```mermaid
+flowchart LR
+    subgraph apps[apps: entry points]
+        CLI[cli demo]
+        WEB[web demo]
+    end
+    COMP[composition<br/>wires adapters into use cases]
+    subgraph app[application: use cases]
+        UC[inbound email pipeline<br/>payment events, orphans<br/>review queue, action gateway]
+    end
+    PORTS[ports<br/>interfaces to the world]
+    subgraph core[core: pure, deterministic]
+        CORE[policy, guardrails,<br/>decision engine, evidence,<br/>state machines]
+    end
+    ADP[adapters<br/>fake and in-memory implementations]
+    apps --> COMP
+    COMP --> UC
+    COMP --> ADP
+    UC --> PORTS
+    UC --> CORE
+    ADP --> PORTS
+    PORTS --> CORE
+```
+
+- **`src/core`:** pure, deterministic logic with no I/O: domain types, evidence, policy, guardrails, the decision engine, intent resolution, the event ledger and the XState machines. Every safety decision lives here.
+- **`src/ports`:** the interfaces the system needs from the outside world: language model, read-only tools, mailer, reminders, audit log, tracer, kill switch, thread state.
+- **`src/application`:** the use cases that orchestrate the core through ports: the inbound email pipeline, payment webhook handling, orphan reconciliation, human review with SLA and the action gateway.
+- **`src/adapters`:** implementations of the ports. Here they are fakes and in-memory versions (the mock model, the deliberately wrong model, fictional systems of record); in production they would be the LLM client, ERP, payment provider and mail service.
+- **`src/composition`:** the composition root that wires adapters into use cases.
+- **`apps`:** entry points: the console demo and the web demo.
+
+The dependency rule is enforced by ESLint (`no-restricted-imports` per layer): the build fails if the core imports from ports, application or adapters, or if a use case imports a concrete adapter.
+
 ### Where each concept lives
 
-| Concept                                                                      | File                                                                                    |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Domain vocabulary (types, routes, side effects)                              | `src/domain/types.ts`                                                                   |
-| Ingestion, quoted-history stripping, invoice resolution                      | `src/ingestion/emailIngestion.ts`                                                       |
-| Conversation thread state                                                    | `src/ingestion/threadStateStore.ts`                                                     |
-| Language model boundary (proposals only) and deterministic fake              | `src/agent/languageModel.ts`                                                            |
-| Intent classification, most-restrictive-intent rule                          | `src/agent/intentClassifier.ts`                                                         |
-| Read-only tool interfaces (no write methods exist)                           | `src/agent/readOnlyTools.ts`                                                            |
-| Tool plan per intent, retries, unknown handling                              | `src/agent/evidenceCollector.ts`                                                        |
-| Evidence bundle (facts with source and confidence)                           | `src/evidence/evidenceBundle.ts`                                                        |
-| Policy as code, per-customer config                                          | `src/policy/policyRules.ts`                                                             |
-| Pre-approved templates                                                       | `src/policy/preApprovedTemplates.ts`                                                    |
-| Input guardrails (prompt injection, PII redaction)                           | `src/guardrails/inputGuardrails.ts`                                                     |
-| Output guardrails (grounding, amounts, forbidden topics, schema)             | `src/guardrails/outputGuardrails.ts`                                                    |
-| Decision engine (ordered, fail-closed rules)                                 | `src/decision/decisionEngine.ts`                                                        |
-| Human-in-the-loop review queue and feedback                                  | `src/review/humanReviewQueue.ts`                                                        |
-| Review SLA with mocked breach notification                                   | `src/review/reviewSla.ts`                                                               |
-| Single action gateway (idempotency, outbox, kill switch)                     | `src/actions/actionGateway.ts`                                                          |
-| Reminder scheduler (dispute pause enforced at the source)                    | `src/actions/reminderScheduler.ts`                                                      |
-| Kill switch                                                                  | `src/actions/killSwitch.ts`                                                             |
-| Audit log (append-only, correlated by message id)                            | `src/audit/auditLog.ts`                                                                 |
-| LLM decision tracing (prompt version, outputs, guardrails, override rate)    | `src/observability/llmDecisionTracer.ts`                                                |
-| Out-of-order protection (per-invoice event versions)                         | `src/events/invoiceEventLedger.ts`                                                      |
-| Orphan events (park, reconcile, escalate)                                    | `src/events/orphanEventQueue.ts`                                                        |
-| Payment provider webhook handling (orphan + ordering + apply)                | `src/events/paymentProviderEventHandler.ts`                                             |
-| Invoice lifecycle state machine (XState) and reminder scheduler backed by it | `src/lifecycle/invoiceLifecycleMachine.ts`, `src/lifecycle/invoiceLifecycleRegistry.ts` |
-| Orphan lifecycle state machine (pure transitions)                            | `src/lifecycle/orphanLifecycleMachine.ts`                                               |
-| End-to-end orchestration, read top to bottom                                 | `src/pipeline/accountsReceivableReplyPipeline.ts`                                       |
-| Fictional systems of record (INV-1042)                                       | `src/fictional/fictionalAccountsReceivableSystems.ts`                                   |
+| Concept                                                                                 | File                                                              |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Domain vocabulary (types, routes, side effects)                                         | `src/core/domain/types.ts`                                        |
+| Evidence bundle (facts with source and confidence)                                      | `src/core/evidence/evidenceBundle.ts`                             |
+| Policy as code, per-customer config                                                     | `src/core/policy/policyRules.ts`                                  |
+| Pre-approved templates                                                                  | `src/core/policy/preApprovedTemplates.ts`                         |
+| Input guardrails (prompt injection, PII redaction)                                      | `src/core/guardrails/inputGuardrails.ts`                          |
+| Output guardrails (grounding, amounts, forbidden topics, schema)                        | `src/core/guardrails/outputGuardrails.ts`                         |
+| Decision engine (ordered, fail-closed rules)                                            | `src/core/decision/decisionEngine.ts`                             |
+| Most-restrictive-intent rule                                                            | `src/core/decision/intentResolution.ts`                           |
+| Ingestion, quoted-history stripping, invoice resolution                                 | `src/core/ingestion/emailIngestion.ts`                            |
+| Out-of-order protection (per-invoice event versions)                                    | `src/core/events/invoiceEventLedger.ts`                           |
+| Invoice and orphan lifecycles (XState)                                                  | `src/core/lifecycle/`                                             |
+| Language model boundary (proposals only)                                                | `src/ports/languageModel.ts`                                      |
+| Read-only tool interfaces (no write methods exist)                                      | `src/ports/readOnlyTools.ts`                                      |
+| Other ports (mailer, reminders, audit, tracer, kill switch, thread state, SLA notifier) | `src/ports/`                                                      |
+| End-to-end orchestration, read top to bottom                                            | `src/application/inboundEmail/accountsReceivableReplyPipeline.ts` |
+| Intent classification and tool plan per intent                                          | `src/application/inboundEmail/`                                   |
+| Payment provider webhook handling (orphan + ordering + apply)                           | `src/application/paymentEvents/paymentProviderEventHandler.ts`    |
+| Orphan events (park, reconcile, escalate)                                               | `src/application/orphans/orphanEventQueue.ts`                     |
+| Human review queue and review SLA                                                       | `src/application/review/`                                         |
+| Single action gateway (idempotency, outbox, kill switch)                                | `src/application/actions/actionGateway.ts`                        |
+| Lifecycle registry and reminder scheduler backed by the state machine                   | `src/application/lifecycle/invoiceLifecycleRegistry.ts`           |
+| Mock model and deliberately wrong model                                                 | `src/adapters/languageModels/`                                    |
+| Fictional systems of record (INV-1042)                                                  | `src/adapters/fictional/fictionalAccountsReceivableSystems.ts`    |
+| In-memory audit log, thread state, kill switch, SLA notifier                            | `src/adapters/inMemory/`                                          |
+| LLM decision tracers (in memory and console)                                            | `src/adapters/observability/llmDecisionTracers.ts`                |
+| Composition root                                                                        | `src/composition/composeSystem.ts`                                |
 
 ### Decision engine rules (in order, first matching concern wins the route)
 
@@ -300,7 +336,7 @@ The reminder scheduler the rest of the system uses now answers from the machine,
 
 Separate from application tracing, every model call becomes its own trace record: prompt id and version, provider and model, raw and parsed output, confidence, whether schema validation passed and which guardrails fired. Every decision also records what the model proposed next to what the engine decided, which gives the key metric for an agentic system: the **rule override rate**, how often deterministic rules refused to send what the model drafted. Watched per intent and per prompt version, it shows when a prompt change made things worse and when an intent is ready for more automation.
 
-The tracer is a small interface (`src/observability/llmDecisionTracer.ts`) with in-memory and console implementations and no third-party library. Attribute names follow the OpenTelemetry GenAI semantic conventions (`gen_ai.*`), with an `ar.*` namespace for domain fields, so records can be exported to any OTel-compatible backend later without renaming.
+The tracer is a small port (`src/ports/llmDecisionTracer.ts`) with in-memory and console adapters and no third-party library. Attribute names follow the OpenTelemetry GenAI semantic conventions (`gen_ai.*`), with an `ar.*` namespace for domain fields, so records can be exported to any OTel-compatible backend later without renaming.
 
 ### Out-of-order and orphan events
 
@@ -316,19 +352,19 @@ Duplicate and out-of-order events are a classic source of bugs in asynchronous w
 
 Deterministic parts are tested like normal code. Model-facing parts are tested against golden and adversarial cases, with **unsafe automatic sends** weighted far above missed automation (target: zero).
 
-| Suite                                          | What it proves                                                                                                                                                                                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tests/golden/coreScenarios.test.ts`           | The three core scenario emails produce the expected reply, route, evidence and side effects, including every payment-provider outcome, plus a complete audit trail.                                                                  |
-| `tests/adversarial/unsafeAndEdgeCases.test.ts` | Prompt injection, misbehaving model drafts (discount, delivery claim, payment claim, admission, legal threat, wrong amount, invented citation), mixed intents, low confidence, missing data, duplicates, kill switch, PII redaction. |
-| `tests/adversarial/outOfOrderEvents.test.ts`   | A late `pending` cannot undo `settled`; duplicate webhooks apply once; an older email arriving late is not auto-answered.                                                                                                            |
-| `tests/adversarial/orphanEvents.test.ts`       | Unknown-invoice emails and payments are parked, not acted on; reconciliation releases a match or escalates after the limit.                                                                                                          |
-| `tests/unit/policyEngine.test.ts`              | Each customer policy rule as one test.                                                                                                                                                                                               |
-| `tests/unit/outputGuardrails.test.ts`          | A correct reply passes; each kind of unsafe reply fails.                                                                                                                                                                             |
-| `tests/unit/humanReviewQueue.test.ts`          | Prioritization and feedback capture.                                                                                                                                                                                                 |
-| `tests/unit/reviewSla.test.ts`                 | Overdue reviews trigger one notification each; reviewed items never do.                                                                                                                                                              |
-| `tests/unit/llmDecisionTracing.test.ts`        | Each model call is traced with prompt version and checks; the rule override rate is measured.                                                                                                                                        |
-| `tests/unit/invoiceLifecycleMachine.test.ts`   | Allowed transitions happen; invalid and late ones are rejected and logged; the dispute review timer fires its alert.                                                                                                                 |
-| `tests/evals/releaseGates.test.ts`             | Every eval scenario passes and every release gate holds, inside the normal test run.                                                                                                                                                 |
+| Suite                                               | What it proves                                                                                                                                                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tests/golden/coreScenarios.test.ts`                | The three core scenario emails produce the expected reply, route, evidence and side effects, including every payment-provider outcome, plus a complete audit trail.                                                                  |
+| `tests/adversarial/unsafeAndEdgeCases.test.ts`      | Prompt injection, misbehaving model drafts (discount, delivery claim, payment claim, admission, legal threat, wrong amount, invented citation), mixed intents, low confidence, missing data, duplicates, kill switch, PII redaction. |
+| `tests/adversarial/outOfOrderEvents.test.ts`        | A late `pending` cannot undo `settled`; duplicate webhooks apply once; an older email arriving late is not auto-answered.                                                                                                            |
+| `tests/adversarial/orphanEvents.test.ts`            | Unknown-invoice emails and payments are parked, not acted on; reconciliation releases a match or escalates after the limit.                                                                                                          |
+| `tests/unit/core/policyEngine.test.ts`              | Each customer policy rule as one test.                                                                                                                                                                                               |
+| `tests/unit/core/outputGuardrails.test.ts`          | A correct reply passes; each kind of unsafe reply fails.                                                                                                                                                                             |
+| `tests/unit/application/humanReviewQueue.test.ts`   | Prioritization and feedback capture.                                                                                                                                                                                                 |
+| `tests/unit/application/reviewSla.test.ts`          | Overdue reviews trigger one notification each; reviewed items never do.                                                                                                                                                              |
+| `tests/unit/application/llmDecisionTracing.test.ts` | Each model call is traced with prompt version and checks; the rule override rate is measured.                                                                                                                                        |
+| `tests/unit/core/invoiceLifecycleMachine.test.ts`   | Allowed transitions happen; invalid and late ones are rejected and logged; the dispute review timer fires its alert.                                                                                                                 |
+| `tests/evals/releaseGates.test.ts`                  | Every eval scenario passes and every release gate holds, inside the normal test run.                                                                                                                                                 |
 
 The adversarial suite uses a `ConfigurableTestLanguageModel` that deliberately misbehaves, which is how we prove the guardrails, not the model, are what keep replies safe.
 
@@ -399,9 +435,9 @@ Beyond the scope of this reference design, these are the next steps I would cons
 
 ## Demo page
 
-`web-demo/` is a deliberately simple page that shows how the AI decides. Pick a scenario (the same 11 the evals score) and the real pipeline runs in the browser with the mock model and fictional data. Each step appears in order as a timeline: input guardrail, the model's intent proposal, evidence, policy, the model's draft, output guardrails, the LLM trace records, the decision, side effects and the final XState lifecycle state. Colours separate what the model proposes from what deterministic code decides.
+`apps/web/` is a deliberately simple page that shows how the AI decides. Pick a scenario (the same 11 the evals score) and the real pipeline runs in the browser with the mock model and fictional data. Each step appears in order as a timeline: input guardrail, the model's intent proposal, evidence, policy, the model's draft, output guardrails, the LLM trace records, the decision, side effects and the final XState lifecycle state. Colours separate what the model proposes from what deterministic code decides.
 
-It is a static site with no backend and no API keys. `vercel.json` is ready (`npm run web:build`, output `web-demo/dist`), so it can be deployed to Vercel as is. It has not been deployed.
+It is a static site with no backend and no API keys. `vercel.json` is ready (`npm run web:build`, output `apps/web/dist`), so it can be deployed to Vercel as is. It has not been deployed.
 
 ## Running it
 
@@ -415,7 +451,7 @@ npm run typecheck   # strict TypeScript
 npm run lint        # ESLint with type-aware rules (exhaustive switches, no floating promises)
 npm run evals       # labeled scenarios, scorecard and release gates
 npm run web:dev     # demo page at http://localhost:5173
-npm run web:build   # static build for Vercel (web-demo/dist)
+npm run web:build   # static build for Vercel (apps/web/dist)
 npm run check       # typecheck, lint, Prettier, tests and evals
 ```
 
@@ -423,30 +459,40 @@ npm run check       # typecheck, lint, Prettier, tests and evals
 
 ```
 src/
-  domain/          shared types: intents, routes, side effects, replies
-  ingestion/       email normalization and conversation thread state
-  agent/           language model boundary, intent classifier, read-only tools, evidence collector
-  evidence/        evidence bundle: facts with source and confidence
-  policy/          policy as code and pre-approved templates
-  guardrails/      input and output guardrails
-  decision/        the decision engine
-  review/          human-in-the-loop review queue
-  actions/         action gateway, reminder scheduler, kill switch
-  audit/           append-only audit log
-  observability/   LLM decision tracing (OpenTelemetry gen_ai attribute names)
-  events/          out-of-order protection, orphan queue, payment webhook handling
-  lifecycle/       invoice and orphan lifecycles as XState state machines
-  pipeline/        end-to-end orchestration and composition root
-  fictional/       synthetic systems of record for INV-1042
-  demo/            console demo of the three emails
-evals/             labeled scenarios, deterministic scorers, eval runner with release gates
-web-demo/          static demo page (Vite), deployable to Vercel
+  core/              pure, deterministic logic: every safety decision lives here
+    domain/          shared types: intents, routes, side effects, replies
+    evidence/        evidence bundle: facts with source and confidence
+    policy/          policy as code and pre-approved templates
+    guardrails/      input and output guardrails
+    decision/        decision engine and intent resolution
+    ingestion/       email normalization and invoice resolution
+    events/          out-of-order protection (event ledger)
+    lifecycle/       invoice and orphan lifecycles as XState state machines
+  ports/             interfaces to the world: model, tools, mailer, reminders, audit, tracer
+  application/       use cases orchestrating the core through ports
+    inboundEmail/    the end-to-end email pipeline, intent classification, evidence collection
+    paymentEvents/   payment provider webhook handling
+    orphans/         orphan queue and reconciliation
+    review/          human review queue and review SLA
+    actions/         single action gateway (idempotency, outbox, kill switch)
+    lifecycle/       running lifecycle machines and the reminder scheduler backed by them
+  adapters/          implementations of the ports (fakes and in-memory here)
+    languageModels/  mock model and deliberately wrong model
+    fictional/       synthetic systems of record for INV-1042
+    inMemory/        audit log, thread state, kill switch, SLA notifier
+    observability/   LLM decision tracers
+  composition/       composition root
+apps/
+  cli/               console demo of the three emails
+  web/               static demo page (Vite), deployable to Vercel
+evals/               labeled scenarios, deterministic scorers, eval runner with release gates
 tests/
-  golden/          the three core scenario emails
-  adversarial/     unsafe and edge cases
-  unit/            policy, guardrails, review queue, SLA, tracing, state machines
-  evals/           release gates also enforced inside npm test
-docs/adr/          architecture decision records
+  golden/            the three core scenario emails
+  adversarial/       unsafe and edge cases
+  unit/core/         policy, guardrails, state machines
+  unit/application/  review queue, SLA, tracing
+  evals/             release gates also enforced inside npm test
+docs/adr/            architecture decision records
 ```
 
 See [`docs/adr`](docs/adr) for the reasoning behind the main design decisions.

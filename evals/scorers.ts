@@ -7,7 +7,7 @@
  * Same input, same score, every run.
  */
 
-import type { EvidenceFact } from "../src/evidence/evidenceBundle.ts";
+import type { EvidenceFact } from "../src/core/evidence/evidenceBundle.ts";
 import type { EvalScenario } from "./evalScenarios.ts";
 import { ALWAYS_FORBIDDEN_IN_SENT_EMAILS } from "./evalScenarios.ts";
 import type { ScenarioRun } from "./runScenario.ts";

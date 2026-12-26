@@ -4,15 +4,15 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { PaymentProviderEvent } from "../../src/events/paymentProviderEventHandler.ts";
-import { handlePaymentProviderEvent } from "../../src/events/paymentProviderEventHandler.ts";
+import type { PaymentProviderEvent } from "../../src/application/paymentEvents/paymentProviderEventHandler.ts";
+import { handlePaymentProviderEvent } from "../../src/application/paymentEvents/paymentProviderEventHandler.ts";
 import {
   MAX_ORPHAN_MATCHING_ATTEMPTS,
   OrphanEventQueue,
-} from "../../src/events/orphanEventQueue.ts";
-import { FICTIONAL_CUSTOMER_ACCOUNT_ID } from "../../src/fictional/fictionalAccountsReceivableSystems.ts";
-import { handleInboundEmail } from "../../src/pipeline/accountsReceivableReplyPipeline.ts";
-import { composeFictionalSystem } from "../../src/pipeline/composeSystem.ts";
+} from "../../src/application/orphans/orphanEventQueue.ts";
+import { FICTIONAL_CUSTOMER_ACCOUNT_ID } from "../../src/adapters/fictional/fictionalAccountsReceivableSystems.ts";
+import { handleInboundEmail } from "../../src/application/inboundEmail/accountsReceivableReplyPipeline.ts";
+import { composeFictionalSystem } from "../../src/composition/composeSystem.ts";
 import { buildCustomerEmail } from "../support/testFixtures.ts";
 
 const parkedAt = new Date("2026-12-26T12:00:00Z");

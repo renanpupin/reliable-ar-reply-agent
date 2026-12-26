@@ -1,6 +1,6 @@
 node_modules/
 coverage/
 .DS_Store
-web-demo/dist/
+apps/web/dist/
 .vercel/
 .idea/

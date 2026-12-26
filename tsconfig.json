@@ -25,5 +25,5 @@
     "types": ["node"],
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "evals", "web-demo", "vitest.config.ts"]
+  "include": ["src", "tests", "evals", "apps", "vitest.config.ts"]
 }

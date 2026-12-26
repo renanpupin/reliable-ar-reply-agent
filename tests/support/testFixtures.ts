@@ -3,13 +3,13 @@
  * without repeating boilerplate in every test file.
  */
 
-import type { LanguageModel, ReplyDraftRequest } from "../../src/agent/languageModel.ts";
-import { FakeLanguageModel } from "../../src/agent/languageModel.ts";
-import type { InboundEmail, IntentProposal, ProposedReply } from "../../src/domain/types.ts";
+import type { LanguageModel, ReplyDraftRequest } from "../../src/ports/languageModel.ts";
+import { FakeLanguageModel } from "../../src/adapters/languageModels/fakeLanguageModel.ts";
+import type { InboundEmail, IntentProposal, ProposedReply } from "../../src/core/domain/types.ts";
 import {
   FICTIONAL_CUSTOMER_ACCOUNT_ID,
   FICTIONAL_CUSTOMER_EMAIL,
-} from "../../src/fictional/fictionalAccountsReceivableSystems.ts";
+} from "../../src/adapters/fictional/fictionalAccountsReceivableSystems.ts";
 
 let messageCounter = 0;
 

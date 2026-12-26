@@ -9,9 +9,9 @@
  * so what you watch in the browser is exactly what is scored.
  */
 
-import type { DecisionRoute, PaymentLookupResult, SideEffect } from "../src/domain/types.ts";
-import type { FactKind } from "../src/evidence/evidenceBundle.ts";
-import type { ModelMisbehaviour } from "../src/fictional/misbehavingLanguageModel.ts";
+import type { DecisionRoute, PaymentLookupResult, SideEffect } from "../src/core/domain/types.ts";
+import type { FactKind } from "../src/core/evidence/evidenceBundle.ts";
+import type { ModelMisbehaviour } from "../src/adapters/languageModels/misbehavingLanguageModel.ts";
 
 export interface EvalScenario {
   readonly id: string;
