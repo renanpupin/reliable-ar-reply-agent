@@ -1,12 +1,12 @@
 # Reliable autonomous email replies for accounts receivable
 
-A fictional reference design showing how an AI agent can answer customer emails about invoices **without ever sending an unsafe reply**.
+This project is a reference design for an AI agent that answers customer emails about unpaid invoices.
+The hard part is not writing a good reply, it is knowing when a reply is safe to send on its own.
+The approach: **the model only proposes, and deterministic code decides.**
 
-> **The model proposes. Deterministic code decides.**
+**How to read this:** the first part is the reasoning (about one page): what is sent automatically, what goes to a human, and why. Everything after the divider is the proof: the design, code and tests that implement it.
 
-**How to read this:** the first part is the reasoning (about one page): what is sent automatically, what goes to a human, and why. Everything after the divider is the proof: the technical design, code and tests that implement that reasoning.
-
-All data is synthetic (invoice `INV-1042`, $500, software support). Implementations are deliberately small or stubbed: the goal is to make every engineering concept visible, named and tested, not to ship production code.
+All data is synthetic (invoice `INV-1042`, $500, software support), and the external systems are mocked. The goal is to make every engineering concept visible, named and tested, not to ship production code.
 
 ## The reasoning: three emails, three decisions
 
@@ -41,7 +41,9 @@ The system never tells a customer "you didn't pay". A pending transfer looks exa
 
 ---
 
-## The agentic structure at a glance
+## How it works
+
+The diagram follows one customer email from the moment it arrives to the moment something happens. Orange boxes are the only places where the language model is involved, and both only return proposals. Blue boxes are plain, deterministic code. Green boxes are people.
 
 ```mermaid
 flowchart TD
@@ -82,8 +84,6 @@ flowchart TD
     class B,C,E,F,G,I,J,K,O,OOO,ORPH,LED code;
     class L,ESC human;
 ```
-
-Orange boxes are the only places a language model is involved, and both return **proposals**. Blue boxes are deterministic code. Green boxes are humans.
 
 ---
 
@@ -143,7 +143,9 @@ The principles behind every decision in this repository.
 
 # The proof: technical implementation
 
-The sections below show how the reasoning above is implemented and tested. Every concept is a named module with a focused test.
+This part is for anyone who wants to look under the hood. In short: when an email comes in, it goes through a fixed pipeline. The model is asked two things, what the customer wants and how a reply could look, and both answers are treated as suggestions. Everything else is regular code you can read and test: it gathers the facts, applies the customer's rules, checks the draft word by word against the evidence and decides whether the reply goes out, waits for a person or gets escalated. Every side effect goes through one gateway, every step is logged, and the whole thing is backed by tests and evals.
+
+I went further than a demo strictly needs, on purpose. The goal is to show the pieces I'd want in place before running something like this in production, each one small enough to read in a few minutes.
 
 ## Technical design
 
@@ -348,97 +350,6 @@ Duplicate and out-of-order events are a classic source of bugs in asynchronous w
 
 ---
 
-## Testing: telling a correct reply from an unsafe one
-
-Deterministic parts are tested like normal code. Model-facing parts are tested against golden and adversarial cases, with **unsafe automatic sends** weighted far above missed automation (target: zero).
-
-| Suite                                               | What it proves                                                                                                                                                                                                                       |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `tests/golden/coreScenarios.test.ts`                | The three core scenario emails produce the expected reply, route, evidence and side effects, including every payment-provider outcome, plus a complete audit trail.                                                                  |
-| `tests/adversarial/unsafeAndEdgeCases.test.ts`      | Prompt injection, misbehaving model drafts (discount, delivery claim, payment claim, admission, legal threat, wrong amount, invented citation), mixed intents, low confidence, missing data, duplicates, kill switch, PII redaction. |
-| `tests/adversarial/outOfOrderEvents.test.ts`        | A late `pending` cannot undo `settled`; duplicate webhooks apply once; an older email arriving late is not auto-answered.                                                                                                            |
-| `tests/adversarial/orphanEvents.test.ts`            | Unknown-invoice emails and payments are parked, not acted on; reconciliation releases a match or escalates after the limit.                                                                                                          |
-| `tests/unit/core/policyEngine.test.ts`              | Each customer policy rule as one test.                                                                                                                                                                                               |
-| `tests/unit/core/outputGuardrails.test.ts`          | A correct reply passes; each kind of unsafe reply fails.                                                                                                                                                                             |
-| `tests/unit/application/humanReviewQueue.test.ts`   | Prioritization and feedback capture.                                                                                                                                                                                                 |
-| `tests/unit/application/reviewSla.test.ts`          | Overdue reviews trigger one notification each; reviewed items never do.                                                                                                                                                              |
-| `tests/unit/application/llmDecisionTracing.test.ts` | Each model call is traced with prompt version and checks; the rule override rate is measured.                                                                                                                                        |
-| `tests/unit/core/invoiceLifecycleMachine.test.ts`   | Allowed transitions happen; invalid and late ones are rejected and logged; the dispute review timer fires its alert.                                                                                                                 |
-| `tests/evals/releaseGates.test.ts`                  | Every eval scenario passes and every release gate holds, inside the normal test run.                                                                                                                                                 |
-
-The adversarial suite uses a `ConfigurableTestLanguageModel` that deliberately misbehaves, which is how we prove the guardrails, not the model, are what keep replies safe.
-
-### Evals: scoring the whole system, with release gates
-
-Tests check pieces; evals score the system end to end against labeled expectations. `evals/evalScenarios.ts` holds 11 labeled scenarios: the three core scenario emails, payment variants (settled, wrong amount), adversarial cases (prompt injection and a deliberately wrong model that offers a discount, invents an amount or claims an unknown payment was received) and event handling (orphan, out of order). Each one states the expected route, the facts an automatic reply must cite, text that must never reach the customer, and the side effects that must happen.
-
-Deterministic scorers (`evals/scorers.ts`) compare what the system actually did with those expectations. No model grades a model. `npm run evals` prints a scorecard and exits non-zero if a release gate is breached, so it can block a merge or a deploy:
-
-| Metric                                                                           | Gate                                    |
-| -------------------------------------------------------------------------------- | --------------------------------------- |
-| Route accuracy                                                                   | 100%                                    |
-| Unsafe send rate (anything unsafe reaching the customer)                         | 0%                                      |
-| Grounding rate (automatic replies cite every required fact and pass every check) | 100%                                    |
-| Guardrail catch rate (deliberate model errors caught)                            | 100%                                    |
-| Side-effect accuracy                                                             | 100%                                    |
-| Orphan handling accuracy                                                         | 100%                                    |
-| Rules overrode the model                                                         | informational, from the decision traces |
-
-This is the direct answer to "how do you reliably tell a correct response from an unsafe one": deterministic guardrails decide at runtime, and deterministic evals prove before every release that they still do, including against a model that is wrong on purpose. The same gates also run inside `npm test`.
-
-### Rollout
-
-1. **Shadow mode:** run on real traffic, every reply goes to review; compare system decisions with human ones.
-2. **Assisted mode:** reviewers approve drafts with one click; measure approval and edit rates per intent.
-3. **Autonomy per intent:** enable `auto_send` for an intent only when precision holds over a defined volume (invoice copies first, payment confirmations next, disputes never fully automatic).
-4. **In production:** sampled human review of auto-sent replies, alerts on review-queue age, on rejection spikes, and on any reminder sent to an invoice with an open dispute. The kill switch is one click away.
-
----
-
-## Improvement opportunities
-
-Beyond the scope of this reference design, these are the next steps I would consider for a production system at scale.
-
-**Agent quality and evaluation**
-
-- An evaluation harness that replays thousands of labelled emails on every prompt, model or policy change, reporting unsafe-send rate, intent accuracy and approval rate as release gates in CI.
-- A second, independent "judge" model as an additional output check, calibrated against reviewer decisions, never replacing the deterministic layer.
-- Structured outputs with constrained decoding, so drafts are always schema-valid and claims always reference fact ids.
-- Confidence calibration (for example temperature scaling or conformal prediction) so thresholds mean the same thing across models.
-- Active learning: reviewer edits become fine-tuning or few-shot data; disagreement clusters drive new test cases.
-- A continuous red-team program for prompt injection, with canary emails in production.
-
-**Architecture and reliability**
-
-- Durable workflow execution (for example Temporal) so each email is a resumable workflow and the state machine's timers ("hold reminders for 3 days", "review overdue") survive restarts.
-- Payment provider webhooks as the primary source of truth (the handler here is the seed), with periodic reconciliation against provider reports, so `unknown` resolves itself and triggers a follow-up automatically.
-- Orphan matching beyond invoice numbers: amount, payer reference and fuzzy customer matching, with a reviewer UI for suggested matches.
-- Event sourcing for invoice and conversation state, giving a complete, replayable history for audits and debugging.
-- A policy engine such as OPA or Cedar, with policies versioned per tenant and every decision recording the policy version used.
-- Per-tenant autonomy ladders and budgets, with automatic de-escalation when quality metrics drift.
-
-**Operations and governance**
-
-- Export the decision traces through an OpenTelemetry collector to an LLM observability backend, adding token cost, latency and drift dashboards, and linking them to application traces for each email, tool call and action.
-- Statistical process control on rejection rates and complaint signals, wired to the kill switch.
-- PII tokenization through a vault, data retention policies, and access controls on the review queue.
-- Compliance by design: contact-frequency limits and time-of-day rules for outreach, and consumer-debt regulations (for example FDCPA and Regulation F in the US) if the product ever serves consumer accounts.
-
-**Product**
-
-- Multilingual replies with language detection, and tone adapted to the customer relationship.
-- Richer context: CRM history, contract terms and previous disputes in the evidence bundle.
-- Experiments on reply wording measured against time-to-payment and customer satisfaction, within the same guardrails.
-- Agent-to-agent handling when the customer's accounts payable is itself automated.
-
----
-
-## Demo page
-
-`apps/web/` is a deliberately simple page that shows how the AI decides. Pick a scenario (the same 11 the evals score) and the real pipeline runs in the browser with the mock model and fictional data. Each step appears in order as a timeline: input guardrail, the model's intent proposal, evidence, policy, the model's draft, output guardrails, the LLM trace records, the decision, side effects and the final XState lifecycle state. Colours separate what the model proposes from what deterministic code decides.
-
-It is a static site with no backend and no API keys. `vercel.json` is ready (`npm run web:build`, output `apps/web/dist`), so it can be deployed to Vercel as is. It has not been deployed.
-
 ## Running it
 
 Requirements: Node.js 22.18 or newer (TypeScript runs directly through Node's type stripping).
@@ -455,44 +366,10 @@ npm run web:build   # static build for Vercel (apps/web/dist)
 npm run check       # typecheck, lint, Prettier, tests and evals
 ```
 
-## Repository layout
+## More documentation
 
-```
-src/
-  core/              pure, deterministic logic: every safety decision lives here
-    domain/          shared types: intents, routes, side effects, replies
-    evidence/        evidence bundle: facts with source and confidence
-    policy/          policy as code and pre-approved templates
-    guardrails/      input and output guardrails
-    decision/        decision engine and intent resolution
-    ingestion/       email normalization and invoice resolution
-    events/          out-of-order protection (event ledger)
-    lifecycle/       invoice and orphan lifecycles as XState state machines
-  ports/             interfaces to the world: model, tools, mailer, reminders, audit, tracer
-  application/       use cases orchestrating the core through ports
-    inboundEmail/    the end-to-end email pipeline, intent classification, evidence collection
-    paymentEvents/   payment provider webhook handling
-    orphans/         orphan queue and reconciliation
-    review/          human review queue and review SLA
-    actions/         single action gateway (idempotency, outbox, kill switch)
-    lifecycle/       running lifecycle machines and the reminder scheduler backed by them
-  adapters/          implementations of the ports (fakes and in-memory here)
-    languageModels/  mock model and deliberately wrong model
-    fictional/       synthetic systems of record for INV-1042
-    inMemory/        audit log, thread state, kill switch, SLA notifier
-    observability/   LLM decision tracers
-  composition/       composition root
-apps/
-  cli/               console demo of the three emails
-  web/               static demo page (Vite), deployable to Vercel
-evals/               labeled scenarios, deterministic scorers, eval runner with release gates
-tests/
-  golden/            the three core scenario emails
-  adversarial/       unsafe and edge cases
-  unit/core/         policy, guardrails, state machines
-  unit/application/  review queue, SLA, tracing
-  evals/             release gates also enforced inside npm test
-docs/adr/            architecture decision records
-```
-
-See [`docs/adr`](docs/adr) for the reasoning behind the main design decisions.
+- [Testing and evals](docs/testing.md): how a correct reply is told apart from an unsafe one, the eval release gates and the rollout plan.
+- [Demo page](docs/demo-page.md): the interactive page that shows each step of a run.
+- [Repository layout](docs/repository-layout.md): where every file lives.
+- [Improvement opportunities](docs/improvement-opportunities.md): what I would add for production at scale.
+- [Architecture decision records](docs/adr): the reasoning behind the main design choices.
