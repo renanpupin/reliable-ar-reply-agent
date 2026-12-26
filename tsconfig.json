@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    // Modern Node runs TypeScript directly by stripping types, so we keep to
+    // "erasable" syntax only: no enums, no namespaces, no parameter properties.
+    // That is also why string-literal unions are used everywhere instead of enums.
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+
+    // Strictness: the safety of this system depends on exhaustive handling of
+    // every intent, every payment status and every decision route.
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    "types": ["node"],
+    "skipLibCheck": true
+  },
+  "include": ["src", "tests", "evals", "web-demo", "vitest.config.ts"]
+}

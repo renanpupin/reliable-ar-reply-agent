@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AR reply agent: how the AI decides</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>How the AI decides</h1>
+      <p>
+        Pick an email. The real pipeline runs in your browser with a mock model and fictional data
+        (invoice INV-1042, $500, software support). Watch each step:
+        <strong>the model proposes, deterministic code decides.</strong>
+      </p>
+    </header>
+    <main>
+      <section id="scenarios" aria-label="Scenarios"></section>
+      <section id="run" aria-live="polite">
+        <div id="customer-email" class="card hidden"></div>
+        <ol id="timeline"></ol>
+        <div id="outcome" class="card hidden"></div>
+      </section>
+    </main>
+    <footer>Fictional reference design. No backend, no API keys, no real data.</footer>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
