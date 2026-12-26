@@ -97,17 +97,6 @@ Companies increasingly use autonomous agents to talk to customers about unpaid i
 
 The challenge is therefore not "generate a good reply". It is **building a system that reliably tells a correct reply from an unsafe one, and acts accordingly**, at the scale of hundreds of agents.
 
-### The fictional case
-
-| Fact             | Value                                                                                                          |
-| ---------------- | -------------------------------------------------------------------------------------------------------------- |
-| Invoice          | INV-1042, $500.00, software support                                                                            |
-| ERP              | confirms amount, description and unpaid balance                                                                |
-| Document store   | invoice PDF available                                                                                          |
-| Support system   | **no evidence** the service was delivered                                                                      |
-| Customer policy  | copies and factual explanations allowed; disputes and discounts need approval; reminders stop during a dispute |
-| Payment provider | can return **unknown**                                                                                         |
-
 ---
 
 ## The solution in plain language
@@ -138,6 +127,11 @@ The principles behind every decision in this repository.
 9. **Autonomy is earned with data.** An intent is automated only after shadow mode shows the system agrees with human reviewers, and it can be switched off in one click.
 10. **Order by version, not by arrival.** Events and emails arrive late, twice or out of order. State changes only when an event is newer than what was already applied, and anything we cannot link to an invoice waits instead of being guessed.
 11. **Readable over clever.** This code will be read by reviewers, auditors and on-call engineers under pressure. Names explain intent; comments explain why.
+
+## Known limits
+
+- The demo uses a fake model. Its evals prove the rules, not the accuracy of a real LLM.
+- Sender authorization is not implemented. An unknown sender should go to review before any invoice is shared.
 
 ---
 
@@ -224,34 +218,7 @@ The dependency rule is enforced by ESLint (`no-restricted-imports` per layer): t
 
 ### Where each concept lives
 
-| Concept                                                                                 | File                                                              |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Domain vocabulary (types, routes, side effects)                                         | `src/core/domain/types.ts`                                        |
-| Evidence bundle (facts with source and confidence)                                      | `src/core/evidence/evidenceBundle.ts`                             |
-| Policy as code, per-customer config                                                     | `src/core/policy/policyRules.ts`                                  |
-| Pre-approved templates                                                                  | `src/core/policy/preApprovedTemplates.ts`                         |
-| Input guardrails (prompt injection, PII redaction)                                      | `src/core/guardrails/inputGuardrails.ts`                          |
-| Output guardrails (grounding, amounts, forbidden topics, schema)                        | `src/core/guardrails/outputGuardrails.ts`                         |
-| Decision engine (ordered, fail-closed rules)                                            | `src/core/decision/decisionEngine.ts`                             |
-| Most-restrictive-intent rule                                                            | `src/core/decision/intentResolution.ts`                           |
-| Ingestion, quoted-history stripping, invoice resolution                                 | `src/core/ingestion/emailIngestion.ts`                            |
-| Out-of-order protection (per-invoice event versions)                                    | `src/core/events/invoiceEventLedger.ts`                           |
-| Invoice and orphan lifecycles (XState)                                                  | `src/core/lifecycle/`                                             |
-| Language model boundary (proposals only)                                                | `src/ports/languageModel.ts`                                      |
-| Read-only tool interfaces (no write methods exist)                                      | `src/ports/readOnlyTools.ts`                                      |
-| Other ports (mailer, reminders, audit, tracer, kill switch, thread state, SLA notifier) | `src/ports/`                                                      |
-| End-to-end orchestration, read top to bottom                                            | `src/application/inboundEmail/accountsReceivableReplyPipeline.ts` |
-| Intent classification and tool plan per intent                                          | `src/application/inboundEmail/`                                   |
-| Payment provider webhook handling (orphan + ordering + apply)                           | `src/application/paymentEvents/paymentProviderEventHandler.ts`    |
-| Orphan events (park, reconcile, escalate)                                               | `src/application/orphans/orphanEventQueue.ts`                     |
-| Human review queue and review SLA                                                       | `src/application/review/`                                         |
-| Single action gateway (idempotency, outbox, kill switch)                                | `src/application/actions/actionGateway.ts`                        |
-| Lifecycle registry and reminder scheduler backed by the state machine                   | `src/application/lifecycle/invoiceLifecycleRegistry.ts`           |
-| Mock model and deliberately wrong model                                                 | `src/adapters/languageModels/`                                    |
-| Fictional systems of record (INV-1042)                                                  | `src/adapters/fictional/fictionalAccountsReceivableSystems.ts`    |
-| In-memory audit log, thread state, kill switch, SLA notifier                            | `src/adapters/inMemory/`                                          |
-| LLM decision tracers (in memory and console)                                            | `src/adapters/observability/llmDecisionTracers.ts`                |
-| Composition root                                                                        | `src/composition/composeSystem.ts`                                |
+Every concept (guardrails, decision engine, ports, adapters, state machines and so on) maps to one file. The full table is in [Where each concept lives](docs/where-each-concept-lives.md).
 
 ### Decision engine rules (in order, first matching concern wins the route)
 
@@ -336,17 +303,15 @@ The reminder scheduler the rest of the system uses now answers from the machine,
 
 ### LLM decision observability
 
-Separate from application tracing, every model call becomes its own trace record: prompt id and version, provider and model, raw and parsed output, confidence, whether schema validation passed and which guardrails fired. Every decision also records what the model proposed next to what the engine decided, which gives the key metric for an agentic system: the **rule override rate**, how often deterministic rules refused to send what the model drafted. Watched per intent and per prompt version, it shows when a prompt change made things worse and when an intent is ready for more automation.
-
-The tracer is a small port (`src/ports/llmDecisionTracer.ts`) with in-memory and console adapters and no third-party library. Attribute names follow the OpenTelemetry GenAI semantic conventions (`gen_ai.*`), with an `ar.*` namespace for domain fields, so records can be exported to any OTel-compatible backend later without renaming.
+Every model call is traced with its prompt version, outputs and the guardrails that fired, next to what the decision engine decided. That gives the rule override rate: how often the rules refused to send what the model drafted. Details in [LLM decision observability](docs/llm-decision-observability.md).
 
 ### Out-of-order and orphan events
 
-Duplicate and out-of-order events are a classic source of bugs in asynchronous workflows. Both are covered with a deliberately small implementation that shows the concept, not a production system.
+Events are applied only when they are newer than the last one for that invoice, so a late "pending" can never undo a "settled". Anything that cannot be linked to a known invoice is parked, retried and handed to a person, never answered automatically. Details in [Out-of-order and orphan events](docs/out-of-order-and-orphan-events.md).
 
-**Out of order.** Every payment provider event carries a per-invoice `sequence` issued by the source, with `occurredAt` as the tie-breaker. The `InvoiceEventLedger` applies an event only if it is strictly newer than the last one applied for that invoice; older events are recorded in the audit log as stale and ignored, and repeated event ids are ignored as duplicates. So a late `pending` can never undo a `settled`. For emails, the thread remembers when its newest handled message was received; an older email arriving afterwards is flagged and goes to a human instead of being auto-answered as if it were the latest word.
+## Improvement opportunities
 
-**Orphans.** An email or payment event that cannot be linked to a known invoice (no reference and no thread history, or an invoice the ERP does not have) is never answered and changes nothing. It is parked in the `OrphanEventQueue`; a scheduled reconciliation pass retries matching, releases it to the normal pipeline once it matches, and escalates it to a human after a fixed number of attempts.
+What I would add for a production system at scale, from evaluation harnesses to durable workflows and compliance, is in [Improvement opportunities](docs/improvement-opportunities.md).
 
 ---
 
@@ -371,5 +336,8 @@ npm run check       # typecheck, lint, Prettier, tests and evals
 - [Testing and evals](docs/testing.md): how a correct reply is told apart from an unsafe one, the eval release gates and the rollout plan.
 - [Demo page](docs/demo-page.md): the interactive page that shows each step of a run.
 - [Repository layout](docs/repository-layout.md): where every file lives.
+- [Where each concept lives](docs/where-each-concept-lives.md): every concept mapped to its file.
+- [LLM decision observability](docs/llm-decision-observability.md): tracing model calls and decisions.
+- [Out-of-order and orphan events](docs/out-of-order-and-orphan-events.md): late, duplicate and unlinked events.
 - [Improvement opportunities](docs/improvement-opportunities.md): what I would add for production at scale.
 - [Architecture decision records](docs/adr): the reasoning behind the main design choices.
