@@ -3,3 +3,4 @@ coverage/
 .DS_Store
 web-demo/dist/
 .vercel/
+.idea/
